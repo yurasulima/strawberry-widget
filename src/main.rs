@@ -90,7 +90,6 @@ impl eframe::App for App {
                 );
                 ctx.request_repaint_after(std::time::Duration::from_secs(1));
             });
-        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false))
     }
     fn clear_color(&self, _visuals: &Visuals) -> [f32; 4] {
         egui::Rgba::TRANSPARENT.to_array()
@@ -223,6 +222,7 @@ fn main() -> eframe::Result<()> {
             .with_decorations(false)
             .with_window_level(egui::WindowLevel::AlwaysOnBottom)
             .with_resizable(false)
+            .with_minimize_button(false)
             .with_taskbar(false)
             .with_transparent(true),
         ..Default::default()
