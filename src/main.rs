@@ -6,14 +6,16 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 use std::{fs, thread};
+use std::path::PathBuf;
+
+const MARGIN: f32 = 10.0;
+const API_URL: &str = "https://sapi.memories-app.org/admin/telemetry";
+
 
 struct App {
     status: Arc<Mutex<Result<Stats, String>>>,
     refresh_tx: mpsc::Sender<()>,
 }
-const MARGIN: f32 = 10.0;
-
-use std::path::PathBuf;
 
 
 impl eframe::App for App {
@@ -28,7 +30,7 @@ impl eframe::App for App {
                 let text = {
                     let lock = self.status.lock().unwrap();
                     match &*lock {
-                        Ok(stats) => print_stats(stats),
+                        Ok(stats) => display_stats(stats),
                         Err(e) => e.clone(),
                     }
                 };
@@ -88,13 +90,13 @@ impl eframe::App for App {
                 );
                 ctx.request_repaint_after(std::time::Duration::from_secs(1));
             });
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false))
     }
     fn clear_color(&self, _visuals: &Visuals) -> [f32; 4] {
         egui::Rgba::TRANSPARENT.to_array()
     }
 }
 
-const API_URL: &str = "https://sapi.memories-app.org/admin/telemetry";
 
 fn fetch_stats(token: &str) -> Result<Stats, String> {
     let response = ureq::get(API_URL)
@@ -108,6 +110,7 @@ fn fetch_stats(token: &str) -> Result<Stats, String> {
             .map_err(|e| format!("Помилка читання json: {e}")),
         Err(ureq::Error::Status(401, _)) => Err("Помилка доступу".to_string()),
         Err(ureq::Error::Status(403, _)) => Err("Не правильний запит".to_string()),
+        Err(ureq::Error::Status(502, _)) => Err("Сервер недоступний".to_string()),
         Err(ureq::Error::Status(code, _)) => Err(format!("Помилка сервера: {code}")),
         Err(e) => Err(format!("Помилка мережі: {e}")),
     }
@@ -133,10 +136,10 @@ struct Stats {
 }
 
 fn fmt_num(n: u64) -> String {
-    let digits = n.to_string();                       // 1000000 -> "1000000"
+    let digits = n.to_string();
     let mut out = String::new();
-    for (i, ch) in digits.chars().enumerate() {       // enumerate дає пари (індекс, символ)
-        if i > 0 && (digits.len() - i) % 3 == 0 {     // скільки цифр лишилось, включно з поточною
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
             out.push(' ');
         }
         out.push(ch);
@@ -145,10 +148,10 @@ fn fmt_num(n: u64) -> String {
 }
 fn fmt_signed(n: i64) -> String {
     let sign = if n >= 0 { "+" } else { "-" };
-    format!("{sign}{}", fmt_num(n.unsigned_abs()))   // unsigned_abs() = модуль як u64
+    format!("{sign}{}", fmt_num(n.unsigned_abs()))
 }
 
-fn print_stats(stats: &Stats) -> String {
+fn display_stats(stats: &Stats) -> String {
     format!(
         "Унікальних гравців: {} ({})\
         \nКліків сьогодні: {} ({})\
@@ -170,7 +173,9 @@ fn print_stats(stats: &Stats) -> String {
 }
 fn config_path() -> Result<PathBuf, String> {
     let appdata = std::env::var("APPDATA").map_err(|_| "нема APPDATA".to_string())?;
-    Ok(PathBuf::from(appdata).parent().unwrap()
+    Ok(PathBuf::from(appdata)
+        .parent()
+        .unwrap()
         .join("Local")
         .join("StrawberryWidget")
         .join("token.txt"))
@@ -188,14 +193,13 @@ fn read_token() -> Result<String, String> {
 
 fn main() -> eframe::Result<()> {
     let shared: Arc<Mutex<Result<Stats, String>>> =
-        Arc::new(Mutex::new(Err(String::from("Заватаження "))));
+        Arc::new(Mutex::new(Err(String::from("Заватаження..."))));
 
     let for_thread = Arc::clone(&shared);
     let (tx, rx) = mpsc::channel::<()>();
 
     thread::spawn(move || {
         loop {
-
             let result = read_token().and_then(|t| fetch_stats(&t));
 
             *for_thread.lock().unwrap() = result;
@@ -221,12 +225,11 @@ fn main() -> eframe::Result<()> {
             .with_resizable(false)
             .with_taskbar(false)
             .with_transparent(true),
-
-        ..std::default::Default::default()
+        ..Default::default()
     };
 
     eframe::run_native(
-        "Strawberry Status",
+        "Strawberry Widget",
         options,
         Box::new(|_cc| Ok(Box::new(app))),
     )
